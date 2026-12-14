@@ -191,7 +191,7 @@ func fileEntries(in []files.Entry) []FileEntry {
 }
 
 func fileBulk(b files.Bulk) FileBulk {
-	out := FileBulk{Done: b.Done, Failed: make([]FileFailure, len(b.Failed)), Paths: b.Paths}
+	out := FileBulk{Done: b.Done, Failed: make([]FileFailure, len(b.Failed)), Paths: b.Paths, Warnings: b.Warnings}
 	if out.Paths == nil {
 		out.Paths = []string{}
 	}
@@ -411,7 +411,11 @@ func (h *handler) archive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = st.Close() }()
-	w.Header().Set("Content-Type", "application/gzip")
+	contentType := "application/gzip"
+	if strings.HasSuffix(name, ".zip") {
+		contentType = "application/zip"
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", files.ArchiveDisposition(name))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")

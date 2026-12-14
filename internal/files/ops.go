@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/manasseh-fikadu/bield/internal/ssh"
 )
 
 // protected are the folders that deleting or moving would take the machine
@@ -35,6 +37,9 @@ func (r *Remote) guard(p, verb string) error {
 	resolved, err := r.sftp.RealPath(p)
 	if err != nil {
 		resolved = p
+	}
+	if r.sftp.Windows {
+		return r.windowsGuard(p, resolved, verb)
 	}
 	home := r.sftp.Home
 	if protected[resolved] || protected[p] || resolved == home || strings.HasPrefix(home, resolved+"/") {
@@ -151,6 +156,9 @@ type Bulk struct {
 	Failed []Failure
 	// Paths are where the ones that worked ended up, in order.
 	Paths []string
+	// Warnings say what the ones that worked left out, such as a link in a
+	// folder that was copied on Windows.
+	Warnings []string
 }
 
 // maxPaths is the most paths one request can name.
@@ -268,6 +276,9 @@ func (r *Remote) Move(ctx context.Context, paths []string, dest string, conflict
 		if err != nil {
 			return "", err
 		}
+		if r.sftp.Windows && !sameDrive(src, to) {
+			return to, r.moveWindows(ctx, src, to, replace)
+		}
 		if replace {
 			err = r.replace(src, to)
 		} else {
@@ -278,6 +289,9 @@ func (r *Remote) Move(ctx context.Context, paths []string, dest string, conflict
 		}
 		if !failed(err) {
 			return "", fsError(err, src)
+		}
+		if r.sftp.Windows {
+			return to, r.moveWindows(ctx, src, to, replace)
 		}
 		args := []string{src, to}
 		script := `exec mv -- "$1" "$2"`
@@ -306,19 +320,32 @@ func (r *Remote) Copy(ctx context.Context, paths []string, dest string, conflict
 	if err := r.transfer(dest); err != nil {
 		return Bulk{}, err
 	}
-	return bulk(paths, 1, func(src string) (string, error) {
+	var (
+		mu       sync.Mutex
+		warnings []string
+	)
+	out, err := bulk(paths, 1, func(src string) (string, error) {
 		if _, err := r.sftp.Lstat(src); err != nil {
 			return "", fsError(err, src)
 		}
 		if err := intoItself(src, dest, "copy"); err != nil {
 			return "", err
 		}
-		to, _, err := r.destination(src, dest, conflict)
+		to, replace, err := r.destination(src, dest, conflict)
 		if err != nil {
 			return "", err
 		}
+		if r.sftp.Windows {
+			said, err := r.copyWindows(ctx, src, to, replace)
+			mu.Lock()
+			warnings = append(warnings, said...)
+			mu.Unlock()
+			return to, err
+		}
 		return to, r.run(ctx, copyTimeout, "Copy", `exec cp -a -- "$1" "$2"`, src, to)
 	})
+	out.Warnings = warnings
+	return out, err
 }
 
 // Delete deletes paths, and what's in the folders among them. A link goes
@@ -336,7 +363,12 @@ func (r *Remote) Delete(ctx context.Context, paths []string) (Bulk, error) {
 		if err := r.guard(p, "delete"); err != nil {
 			return "", err
 		}
-		if err := r.run(ctx, deleteTimeout, "Delete", `exec rm -rf -- "$1"`, p); err != nil {
+		if r.sftp.Windows {
+			err = r.deleteWindows(ctx, p)
+		} else {
+			err = r.run(ctx, deleteTimeout, "Delete", `exec rm -rf -- "$1"`, p)
+		}
+		if err != nil {
 			return "", err
 		}
 		if left, err := r.lstatIf(p); err != nil {
@@ -406,7 +438,19 @@ func (r *Remote) Search(ctx context.Context, s Search) (Found, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
-	st, err := r.mgr.Stream(ctx, r.ID, searchScript, root, strconv.Itoa(depth), pattern)
+	var (
+		st  *ssh.Stream
+		err error
+	)
+	if r.sftp.Windows {
+		var win []string
+		if win, err = windowsPaths(root); err != nil {
+			return Found{}, err
+		}
+		st, err = r.mgr.StreamPowerShell(ctx, r.ID, windowsSearchScript, win[0], strconv.Itoa(depth), pattern)
+	} else {
+		st, err = r.mgr.Stream(ctx, r.ID, searchScript, root, strconv.Itoa(depth), pattern)
+	}
 	if err != nil {
 		return Found{}, err
 	}

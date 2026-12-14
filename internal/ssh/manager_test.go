@@ -37,6 +37,7 @@ var (
 	bieldIP  = netip.MustParseAddr("100.64.0.1")
 	laptopIP = netip.MustParseAddr("100.64.0.2")
 	vpsIP    = netip.MustParseAddr("100.64.0.3")
+	pcIP     = netip.MustParseAddr("100.64.0.6")
 )
 
 // env is a Manager on a tailnet with Bield's node, a Linux laptop, an
@@ -47,6 +48,8 @@ type env struct {
 	st     *store.Store
 	laptop *sshtest.Server
 	hub    *sshtest.Server
+	// pc is a Windows machine's sshd, with envOptions.windows.
+	pc *sshtest.Server
 
 	mu     sync.Mutex
 	status tailnet.Status
@@ -60,11 +63,14 @@ type envOptions struct {
 	// noRun leaves Run off until the test ends, when it runs once to close
 	// the connections.
 	noRun bool
-	// unauthorized leaves Bield's key out of the laptop's authorized_keys.
+	// unauthorized leaves Bield's key out of the laptop's and pc's
+	// authorized_keys.
 	unauthorized bool
 	// passwd is the passwd file that says what login shell the user Bield
 	// runs as has, or "" for the real one.
 	passwd string
+	// windows adds a Windows machine, pc, at pcIP.
+	windows bool
 }
 
 // newEnv makes an env and runs its Manager until the test ends. Call it in
@@ -79,7 +85,7 @@ func newEnv(t *testing.T, opts envOptions) *env {
 	// Let the prune that Open starts finish, so it doesn't hold the store.
 	synctest.Wait()
 
-	e := &env{st: st, laptop: sshtest.New(), hub: sshtest.New()}
+	e := &env{st: st, laptop: sshtest.New(), hub: sshtest.New(), pc: sshtest.New()}
 	e.status = tailnet.Status{
 		State: tailnet.StateRunning,
 		Self:  tailnet.Device{ID: "bield", DNSName: "bield.example.ts.net", OS: "linux", IPs: []netip.Addr{bieldIP}, Online: true},
@@ -93,8 +99,13 @@ func newEnv(t *testing.T, opts envOptions) *env {
 		e.status.Peers = append(e.status.Peers,
 			tailnet.Device{ID: "vps", HostName: "vps", OS: "linux", IPs: []netip.Addr{vpsIP}, Online: true, SameMachine: true})
 	}
+	if opts.windows {
+		e.status.Peers = append(e.status.Peers,
+			tailnet.Device{ID: "pc", HostName: "pc", OS: "windows", IPs: []netip.Addr{pcIP}, Online: true})
+	}
 	t.Cleanup(e.laptop.Close)
 	t.Cleanup(e.hub.Close)
+	t.Cleanup(e.pc.Close)
 	e.m = ssh.NewManager(ssh.Options{
 		KeyDir: t.TempDir(),
 		Store:  st,
@@ -105,7 +116,9 @@ func newEnv(t *testing.T, opts envOptions) *env {
 			return tailnet.Snapshot{Status: &st}
 		},
 		// On the tailnet, the hub machine answers at its tailnet address.
-		Dial:      sshtest.Route(map[string]*sshtest.Server{laptopIP.String(): e.laptop, bieldIP.String(): e.hub, vpsIP.String(): e.hub}),
+		Dial: sshtest.Route(map[string]*sshtest.Server{
+			laptopIP.String(): e.laptop, bieldIP.String(): e.hub, vpsIP.String(): e.hub, pcIP.String(): e.pc,
+		}),
 		DialLocal: sshtest.Route(map[string]*sshtest.Server{"127.0.0.1": e.hub}),
 		HostMode:  opts.hostMode,
 		Passwd:    opts.passwd,
@@ -119,6 +132,7 @@ func newEnv(t *testing.T, opts envOptions) *env {
 	}
 	if !opts.unauthorized {
 		e.laptop.Authorize(key.PublicKey())
+		e.pc.Authorize(key.PublicKey())
 	}
 	e.hub.Authorize(key.PublicKey())
 	if opts.noRun {

@@ -2709,6 +2709,16 @@ export interface SSHSetup {
    * made it, so sshd runs nothing for it and authorize refuses it.
    */
   hubUserNoShell?: boolean;
+  /**
+   * Windows marks a Windows machine, where Command is for PowerShell.
+   * Windows OpenSSH ignores an administrator's own authorized_keys, so
+   * AdminCommand adds the key for the administrators instead, run in
+   * PowerShell as an administrator. OpenSSHCommand turns on OpenSSH
+   * Server, which is an optional feature on Windows.
+   */
+  windows?: boolean;
+  adminCommand?: string;
+  openSshCommand?: string;
 }
 /**
  * SetSSH is the body of PUT /api/devices/{id}/ssh, which sets up how Bield
@@ -2979,6 +2989,11 @@ export interface FileBulk {
    * with ConflictModeRename may name them differently.
    */
   paths: string[];
+  /**
+   * Warnings say what the ones that worked left out: a copy on Windows
+   * doesn't copy the links in a folder.
+   */
+  warnings?: string[];
 }
 /**
  * FileFailure is a path that a request couldn't change, and why.

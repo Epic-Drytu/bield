@@ -309,7 +309,8 @@ func (r *Remote) makeEntry(p string, fi os.FileInfo, names *idNames) Entry {
 	e := Entry{
 		Name: path.Base(p), Path: p, Type: typeOf(mode), Size: fi.Size(), ModTime: fi.ModTime(), Mode: modeString(mode),
 	}
-	if st, ok := fi.Sys().(*sftp.FileStat); ok {
+	// Windows has no user and group numbers, so SFTP's mean nothing there.
+	if st, ok := fi.Sys().(*sftp.FileStat); ok && !r.sftp.Windows {
 		e.Owner, e.Group = names.user(st.UID), names.group(st.GID)
 	}
 	return e
@@ -366,18 +367,21 @@ func (r *Remote) List(p string) (Listing, error) {
 	if p == "" {
 		p = r.sftp.Home
 	}
-	resolved, err := r.sftp.RealPath(p)
+	// A drive is /C:/ to Windows, where C: alone is whatever folder the SFTP
+	// server is in, but /C: here, so it's joined and cut like any folder.
+	full, err := r.sftp.RealPath(p)
 	if err != nil {
 		return Listing{}, fsError(err, p)
 	}
-	fi, err := r.sftp.Stat(resolved)
+	resolved := path.Clean(full)
+	fi, err := r.sftp.Stat(full)
 	if err != nil {
 		return Listing{}, fsError(err, resolved)
 	}
 	if !fi.IsDir() {
 		return Listing{}, errorf(http.StatusBadRequest, "%s isn't a folder", resolved)
 	}
-	items, err := r.sftp.ReadDir(resolved)
+	items, err := r.sftp.ReadDir(full)
 	if err != nil {
 		return Listing{}, fsError(err, resolved)
 	}
@@ -396,7 +400,7 @@ func (r *Remote) List(p string) (Listing, error) {
 		}
 	}
 	parallel(links, 16, func(_ int, i int) { r.resolveLink(&out.Entries[i]) })
-	if vfs, err := r.sftp.StatVFS(resolved); err == nil {
+	if vfs, err := r.sftp.StatVFS(full); err == nil {
 		out.Space = &Space{Free: vfs.Bavail * vfs.Frsize, Total: vfs.Blocks * vfs.Frsize}
 	}
 	return out, nil
