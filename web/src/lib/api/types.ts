@@ -1781,6 +1781,21 @@ export interface ProcessStopResult {
   signal: string;
 }
 /**
+ * ThreadStopResult is the response to POST /api/threads/{device}/{id}/stop.
+ */
+export interface ThreadStopResult {
+  /**
+   * Signal is the signal Bield sent: "TERM", or "KILL" to a thread that a
+   * SIGTERM didn't stop.
+   */
+  signal: string;
+  /**
+   * Running says the thread was still running 5 seconds later, so the
+   * next Stop sends SIGKILL.
+   */
+  running: boolean;
+}
+/**
  * UsageTotal sums up every process on a device.
  */
 export interface UsageTotal {
@@ -4662,4 +4677,9 @@ export interface Thread {
   project: string;
   tmux?: string;
   pid?: number /* int */;
+  /**
+   * Force says the next Stop sends SIGKILL, as a SIGTERM from one in the
+   * last 10 minutes didn't stop it.
+   */
+  force?: boolean;
 }
