@@ -162,7 +162,7 @@ export function dockerDetail(error: string): string {
 /** What to do about the error that Bield got from Docker's socket. */
 export function dockerHint(error: string): string {
 	if (error.includes('docker group')) {
-		return 'Add the user Bield runs as to the docker group (sudo usermod -aG docker $USER), then restart Bield.';
+		return 'Add the user Bield runs as to the docker group (sudo usermod -aG docker bield), then restart Bield.';
 	}
 	if (error.includes('no socket at')) {
 		return 'Docker isn’t installed or isn’t running there. Start it, or skip this if you don’t use Docker.';
