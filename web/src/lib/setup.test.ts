@@ -137,7 +137,7 @@ describe('setupChecks', () => {
 	});
 
 	test.each<{ mode: 'host' | 'embedded'; hint: string }>([
-		{ mode: 'host', hint: 'tailscale set --operator' },
+		{ mode: 'host', hint: 'tailscale set --operator=bield' },
 		{ mode: 'embedded', hint: 'log it in again' }
 	])('Tailscale failing in $mode mode', ({ mode, hint }) => {
 		const s = snapshot({
