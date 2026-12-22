@@ -31,6 +31,7 @@ import (
 	"github.com/manasseh-fikadu/bield/internal/hostmetrics"
 	"github.com/manasseh-fikadu/bield/internal/inference"
 	"github.com/manasseh-fikadu/bield/internal/notify"
+	"github.com/manasseh-fikadu/bield/internal/oidc"
 	"github.com/manasseh-fikadu/bield/internal/release"
 	"github.com/manasseh-fikadu/bield/internal/settings"
 	"github.com/manasseh-fikadu/bield/internal/ssh"
@@ -188,8 +189,17 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 			return errors.Join(err, res.ln.Close(), srvs.stop(ctx))
 		}
 	}
-	if err := addFirstAdmins(ctx, st, node, cfg.Admins, logger); err != nil {
-		return errors.Join(err, res.ln.Close(), srvs.stop(ctx))
+	var provider *oidc.Service
+	if cfg.OIDC.Mode != "" {
+		provider, err = oidc.New(ctx, cfg.OIDC, st)
+		if err != nil {
+			return errors.Join(fmt.Errorf("configure OIDC: %w", err), res.ln.Close(), srvs.stop(ctx))
+		}
+	}
+	if cfg.OIDC.Mode != "oidc" {
+		if err := addFirstAdmins(ctx, st, node, cfg.Admins, logger); err != nil {
+			return errors.Join(err, res.ln.Close(), srvs.stop(ctx))
+		}
 	}
 	// Everything that follows reads what admins changed in the settings from
 	// here, so a change applies at once.
@@ -375,13 +385,14 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	// Notifications go out through the node too, so a channel can send to a
 	// server on the tailnet as well as to one on the internet.
 	notifier := notify.NewDispatcher(notify.Options{
-		Store:    st,
-		Open:     engine.Open,
-		Settings: prefs,
-		AppURL:   res.url,
-		Env:      notify.NewEnv(node.Dial),
-		Changed:  feed.Poke,
-		Logger:   logger,
+		Store:         st,
+		Open:          engine.Open,
+		Settings:      prefs,
+		AppURL:        res.url,
+		OIDCPublicURL: cfg.OIDC.PublicURL,
+		Env:           notify.NewEnv(node.Dial),
+		Changed:       feed.Poke,
+		Logger:        logger,
 	})
 	// The app checks requests against Bield's own names, from the first status.
 	select {
@@ -395,6 +406,11 @@ func runServe(ctx context.Context, cfg config.Config, stderr io.Writer, open ope
 	wg.Go(func() { remote.Run(ctx) })
 	stopping := make(chan struct{})
 	app := srvs.start(api.New(api.Options{
+		AuthMode:           cmp.Or(cfg.OIDC.Mode, "tailscale"),
+		OIDC:               provider,
+		OIDCPublicURL:      cfg.OIDC.PublicURL,
+		OIDCTrustedProxies: cfg.OIDC.TrustedProxies,
+
 		Version:  buildVersion(),
 		UI:       ui,
 		DevUI:    devUI,

@@ -6,6 +6,8 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ### Added
 
+- You can sign in to the dashboard with OpenID Connect and assign admin and viewer roles by group or subject. Tailscale sign-in remains the default.
+
 - Agent 1.7.0 finds the model runners on a machine, such as Ollama, vLLM and llama.cpp's server, with their models, and on Linux the systemd units of runners that are stopped, while finding them is turned on. It reports them to Bield at most every minute, with no process arguments, keys or model files. With finding off, or with an older Bield, it asks no port anything and sends what 1.6.0 did.
 - The Windows agent finds model runners too, the same way, and `agent.ps1 -InferencePrint` shows what it would send. It has no stopped runners or Docker container names, and it has only run on made-up runners in CI.
 - An **Inference** page lists the model runners the agents find and their models, with whether each is loaded, its type and size, and how Bield reaches it. **Find local model runners** in Settings, Inference, turns finding them on for the whole tailnet ([#217](https://github.com/manasseh-fikadu/bield/pull/217)).
