@@ -7,6 +7,7 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 ### Fixed
 
 - The file manager refuses to delete a system folder that is a link, such as `/bin`, `/lib` and `/sbin` on most Linux distributions, where they link to `/usr`, and `/etc`, `/tmp` and `/var` on a Mac. Before, Bield removed the link instead of refusing ([#264](https://github.com/manasseh-fikadu/bield/issues/264)).
+- Moving a file with **Replace** in the file manager no longer replaces a system folder that is a link, such as `/bin` ([#278](https://github.com/manasseh-fikadu/bield/issues/278)).
 
 ## 0.12.0 - 2026-12-22
 
