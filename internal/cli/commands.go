@@ -18,6 +18,7 @@ func init() {
 		desktopCommands(),
 		aiCommands(),
 		threadCommands(),
+		inferenceCommands(),
 		adminCommands(),
 		tokenCommands(),
 		completionCommands(),
