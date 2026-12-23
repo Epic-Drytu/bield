@@ -1,11 +1,6 @@
 package cli
 
-import (
-	"fmt"
-	"strings"
-
-	"github.com/manasseh-fikadu/bield/internal/api"
-)
+import "github.com/manasseh-fikadu/bield/internal/api"
 
 func inferenceCommands() []*Command {
 	return []*Command{
@@ -14,7 +9,7 @@ func inferenceCommands() []*Command {
 			Summary: "list the model runners and models on every machine",
 			What: "Bield finds model runners such as Ollama, vLLM and llama.cpp on machines whose agent reports them, " +
 				"while finding them is turned on in Settings. " +
-				"Runners are shown with their device, status, how Bield serves them, and models.",
+				"Runners are shown one row per model with their device, status, how Bield serves them, model, and state.",
 			Flags: []Flag{
 				{Name: "device", Arg: "device", Usage: "only the runners on this device"},
 			},
@@ -44,9 +39,14 @@ func runInference(c *Call) error {
 			v.Line("Finding model runners is turned off.")
 			return
 		}
-		t := v.Table("DEVICE", "RUNNER", "STATUS", "SERVED", "MODELS")
+		deviceNames := make(map[string]string, len(l.Runners))
+		t := v.Table("DEVICE", "RUNNER", "STATUS", "SERVED", "MODEL", "STATE")
 		for _, r := range l.Runners {
+			deviceNames[r.Device] = r.DeviceName
 			status := r.Status
+			if r.Status == "error" && r.Error != "" {
+				status += " " + v.Paint(dim, "("+r.Error+")")
+			}
 			if r.Stale {
 				status += " " + v.Paint(dim, "stale")
 			}
@@ -54,26 +54,31 @@ func runInference(c *Call) error {
 			if r.Served == api.InferenceServedNo && r.ServedReason != "" {
 				served += " " + v.Paint(dim, "("+r.ServedReason+")")
 			}
-			t.Row(r.DeviceName, r.Name, status, served, formatInferenceModels(r.Models))
+			if len(r.Models) == 0 {
+				t.Row(r.DeviceName, r.Name, status, served, "-", "-")
+				continue
+			}
+			for _, m := range r.Models {
+				state := m.State
+				if state == "" {
+					state = "-"
+				}
+				t.Row(r.DeviceName, r.Name, status, served, m.ID, state)
+			}
 		}
 		t.Write()
 		if t.Len() == 0 {
 			v.Line("No model runners found.")
 		}
-	})
-}
-
-func formatInferenceModels(models []api.InferenceModel) string {
-	if len(models) == 0 {
-		return "-"
-	}
-	parts := make([]string, 0, len(models))
-	for _, m := range models {
-		if m.State != "" {
-			parts = append(parts, fmt.Sprintf("%s (%s)", m.ID, m.State))
-		} else {
-			parts = append(parts, m.ID)
+		for _, lo := range l.LeftOut {
+			if lo.Count <= 0 {
+				continue
+			}
+			name := deviceNames[lo.Device]
+			if name == "" {
+				name = lo.Device
+			}
+			v.Printf("%s: %d more left out (agent reports up to 20 runners and 200 models a runner).\n", name, lo.Count)
 		}
-	}
-	return oneLine(strings.Join(parts, ", "), 70)
+	})
 }
