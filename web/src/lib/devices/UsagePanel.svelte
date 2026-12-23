@@ -396,7 +396,7 @@
 				]}
 			>
 				<span
-					class={['inline-flex size-2 rounded-full', stale ? 'bg-amber' : 'bg-lamp']}
+					class={['inline-flex size-2 rounded-full', stale ? 'bg-amber' : 'bg-healthy']}
 					aria-hidden="true"
 				></span>
 				{stale ? `Last report ${ago(sampledAt, now)}` : `Live · ${ago(sampledAt, now)}`}

@@ -101,7 +101,7 @@
 			<div
 				class={[
 					'h-full transition-[width] duration-300',
-					s.failed && !s.active ? 'bg-red-fg' : s.active ? 'bg-blue-fg' : 'bg-lamp'
+					s.failed && !s.active ? 'bg-red-fg' : s.active ? 'bg-blue-fg' : 'bg-healthy'
 				]}
 				style:width="{s.percent}%"
 			></div>

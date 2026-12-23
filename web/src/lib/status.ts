@@ -5,7 +5,7 @@ import type { Status } from './api/types.js';
 /** The state of something Bield watches. The hub sends it. */
 export type { Status };
 
-/** A color for badges and pills. Green is the healthy tone, which is lit like a lamp, not green. */
+/** A color for badges and pills. Green is the healthy tone: the lamp, or green if the account menu says so. */
 export type Tone = 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'gray';
 
 interface StatusMeta {
@@ -24,8 +24,8 @@ export const statusMeta: Record<Status, StatusMeta> = {
 	online: {
 		label: 'Online',
 		tone: 'green',
-		dot: 'bg-lamp',
-		ring: 'border-lamp',
+		dot: 'bg-healthy',
+		ring: 'border-healthy',
 		text: 'text-fg-muted'
 	},
 	attention: {
@@ -52,7 +52,7 @@ export const statusMeta: Record<Status, StatusMeta> = {
 };
 
 export const toneClass: Record<Tone, string> = {
-	green: 'border-lamp/15 bg-lamp/5 text-lamp',
+	green: 'border-healthy/15 bg-healthy/5 text-healthy',
 	amber: 'border-amber/30 bg-amber/10 text-amber-fg',
 	red: 'border-red/35 bg-red/10 text-red-fg',
 	blue: 'border-blue-fg/30 bg-blue/10 text-blue-fg',

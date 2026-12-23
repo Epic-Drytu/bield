@@ -5,14 +5,17 @@
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Bug from '@lucide/svelte/icons/bug';
 	import Keyboard from '@lucide/svelte/icons/keyboard';
+	import { DropdownMenu } from 'bits-ui';
 	import { page } from '$app/state';
 	import { isAdmin, roleLabel } from '#lib/access.js';
+	import { healthyGreen } from '#lib/healthy.svelte.js';
 	import { live } from '#lib/live.svelte.js';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Menu from '#lib/ui/Menu.svelte';
 	import MenuItem from '#lib/ui/MenuItem.svelte';
 	import MenuLabel from '#lib/ui/MenuLabel.svelte';
 	import MenuSeparator from '#lib/ui/MenuSeparator.svelte';
+	import Switch from '#lib/ui/Switch.svelte';
 
 	interface Props {
 		/** Shows the list of keyboard shortcuts. */
@@ -61,6 +64,18 @@
 		{/if}
 	</MenuLabel>
 	<MenuSeparator />
+	<DropdownMenu.CheckboxItem
+		bind:checked={healthyGreen.value}
+		closeOnSelect={false}
+		textValue="Healthy in green"
+		class="flex h-8 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-[13px] text-fg-muted transition-colors outline-none select-none focus-visible:shadow-none data-highlighted:bg-hover data-highlighted:text-fg"
+	>
+		<span class="truncate">Healthy in green</span>
+		<!-- The row is the control. The switch only shows the state. -->
+		<span class="pointer-events-none shrink-0" inert>
+			<Switch checked={healthyGreen.value} />
+		</span>
+	</DropdownMenu.CheckboxItem>
 	<MenuItem icon={Keyboard} onSelect={onshortcuts}>Keyboard shortcuts</MenuItem>
 	{#if isAdmin(me)}
 		<!-- An API URL, not an app route, so the browser loads it, not SvelteKit's router. -->

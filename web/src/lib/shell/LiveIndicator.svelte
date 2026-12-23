@@ -15,7 +15,7 @@
 		class={[
 			'size-1.5 shrink-0 rounded-[3px]',
 			live.connection === 'live'
-				? 'bg-lamp'
+				? 'bg-healthy'
 				: live.connection === 'reconnecting'
 					? 'bg-amber'
 					: 'border border-fg-faint'

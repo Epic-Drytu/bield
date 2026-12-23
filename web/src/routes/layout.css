@@ -32,8 +32,13 @@
 	--color-fg-subtle: #919499;
 	--color-fg-faint: #7d8085;
 
-	/* What healthy things are lit with. */
+	/* What healthy things are lit with. Charts and the map's lines use this. */
 	--color-lamp: #dde7f3;
+	/*
+	 * Status dots, healthy badges and live indicators. The lamp, until the
+	 * account menu sets data-healthy="green" on the page.
+	 */
+	--color-healthy: var(--color-lamp);
 	--color-amber: #f5b544;
 	--color-amber-fg: #f5b544;
 	--color-red: #f4615d;
@@ -142,6 +147,8 @@
 	--color-fg-faint: #666c73;
 
 	--color-lamp: #2a7f47;
+	/* The embedded map's theme. The green option does not apply here. */
+	--color-healthy: var(--color-lamp);
 	--color-amber: #bd7600;
 	--color-amber-fg: #8a5600;
 	--color-red: #d93a35;
@@ -153,6 +160,15 @@
 	--color-purple-fg: #8a45c9;
 
 	--shadow-popover: 0 16px 40px rgb(0 0 0 / 0.16);
+}
+
+/*
+ * Healthy status in green. #6cbf7e is the text green: on the dark surfaces it
+ * stays readable at badge size, and --color-green is for data that isn't a
+ * status. The light theme is left out, so the embedded map keeps its lamp.
+ */
+html[data-healthy='green']:not([data-theme='light']) {
+	--color-healthy: var(--color-green-fg);
 }
 
 @layer base {

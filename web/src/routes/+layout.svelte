@@ -1,6 +1,8 @@
 <script lang="ts">
 	import './layout.css';
 	import { signIn } from '#lib/auth.svelte.js';
+	import { healthyAttribute } from '#lib/healthy.js';
+	import { healthyGreen } from '#lib/healthy.svelte.js';
 
 	import { Tooltip } from 'bits-ui';
 	import favicon from '#lib/assets/favicon.svg';
@@ -12,6 +14,17 @@
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
+
+	// Off, the lamp stays. The map in another dashboard never changes.
+	$effect.pre(() => {
+		const root = document.documentElement;
+		const next = healthyAttribute(healthyGreen.value, page.route.id);
+		if (next) {
+			root.dataset.healthy = next;
+		} else {
+			delete root.dataset.healthy;
+		}
+	});
 </script>
 
 <svelte:head>

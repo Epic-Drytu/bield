@@ -194,7 +194,7 @@
 		</p>
 		<div class="mt-4 flex items-center gap-2 text-[13px]" role="status">
 			{#if enrolled && reporting}
-				<CircleCheck class="size-4 text-lamp" />
+				<CircleCheck class="size-4 text-healthy" />
 				<span class="text-fg">
 					<a
 						href={resolve('/devices/[id]', { id: enrolled.id })}
