@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Added
+
+- `bield inference` lists the model runners and models on every machine (or one with `--device`), and the `inference` MCP tool does the same ([#227](https://github.com/manasseh-fikadu/bield/issues/227)).
+
 ### Fixed
 
 - The file manager refuses to delete a system folder that is a link, such as `/bin`, `/lib` and `/sbin` on most Linux distributions, where they link to `/usr`, and `/etc`, `/tmp` and `/var` on a Mac. Before, Bield removed the link instead of refusing ([#264](https://github.com/manasseh-fikadu/bield/issues/264)).

@@ -75,6 +75,7 @@ The tools are made from the same table as the command line, so a new command bec
 | `docker_ps`, `docker_images`, `docker_volumes`, `docker_networks` | `docker_start`, `docker_stop`, `docker_restart`, `docker_logs` |
 | | `services_stop`, `services_restart`, `processes_stop` |
 | `threads` | `threads_stop` |
+| `inference` | |
 | | `files_ls`, `files_cat`, `files_write` |
 
 These commands aren't tools:

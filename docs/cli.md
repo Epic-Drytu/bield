@@ -63,6 +63,7 @@ For shell completion, `bield completion bash` prints a script for bash (`source 
 | `bield ai watch`, `ai unwatch` | Turn on watching the [AI tools](coding.md) on every machine that has an agent, or turn it off on every machine. `unwatch` needs `--yes`, since which machines were watched is lost | admin |
 | `bield threads` | The live threads of the [AI tools](coding.md) on every machine: device, ID, tool, state, last activity and, for admins, title. `--state`, `--tool` and `--device` pick some | viewer |
 | `bield threads stop <thread>` | Stop a thread, by its ID or its first 8 or more characters, with SIGTERM over SSH, as Stop on the Threads page does. One still running gets SIGKILL from the next stop in the 10 minutes after, and SIGTERM again after that. An ID that fits several threads is refused, with the list | admin |
+| `bield inference` | The model runners and models on every machine, one row per model: device, runner, status, how Bield serves it, model and state. `--device` picks one machine | viewer |
 | `bield enroll` | Make an install command for the [agent](agent.md) | admin |
 | `bield settings`, `settings set <name=value>...` | Show or change [the settings](settings.md) | admin |
 | `bield upgrade` | Install the newer release of Bield that's out, on a machine [install.sh](upgrading.md#from-bield) set up. Bield restarts, so it needs `--yes` | admin |
