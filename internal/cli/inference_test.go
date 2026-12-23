@@ -82,7 +82,7 @@ func TestRun_inference(t *testing.T) {
 	}
 	// Runner with no models shows "-" for MODEL and STATE.
 	var foundErrorRow bool
-	for _, line := range strings.Split(r.stdout, "\n") {
+	for line := range strings.SplitSeq(r.stdout, "\n") {
 		if strings.Contains(line, "llama.cpp") {
 			foundErrorRow = true
 			if !strings.Contains(line, "error (HTTP 502 from /v1/models)") {
