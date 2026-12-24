@@ -40,6 +40,9 @@ var (
 	// ErrChanged is a PID that belongs to another process than the one
 	// Bield saw.
 	ErrChanged = errors.New("the PID belongs to another process now")
+	// ErrNotThread is a thread of a program that isn't a coding tool Bield
+	// stops the threads of.
+	ErrNotThread = errors.New("the program isn't a coding tool")
 	// ErrStillRunning is a process that got the signal and hadn't ended
 	// when Bield stopped waiting.
 	ErrStillRunning = errors.New("the process is still running")
@@ -56,6 +59,15 @@ type CommandError struct {
 }
 
 func (f *CommandError) Error() string { return f.What + ": " + f.Msg }
+
+// A ProtectedError is a process that Protected names, and that no one
+// confirmed stopping.
+type ProtectedError struct {
+	// Name is what the machine calls it, whatever the agent said.
+	Name string
+}
+
+func (p *ProtectedError) Error() string { return p.Name + " is protected" }
 
 // UnitAction is what to do to a unit.
 type UnitAction string
@@ -192,6 +204,9 @@ type Process struct {
 	// Seen is how long ago the sample was taken. A process that has been
 	// running for less is another one with the same PID.
 	Seen time.Duration
+	// AllowProtected is an admin's second yes to stopping what Protected
+	// names.
+	AllowProtected bool
 }
 
 // seenSlack is how much younger than Seen a process can look, since the
@@ -238,7 +253,10 @@ exec sudo -n kill -s "$sig" "$pid"
 
 // Send sends a signal to a process on a device, once it has checked that
 // the PID is still the process Bield saw: that it has a name that fits and
-// was running when Bield saw it. It returns ErrGone or ErrChanged if not.
+// was running when Bield saw it. It returns ErrGone or ErrChanged if not, and
+// a ProtectedError for a protected process without AllowProtected. That goes
+// by the name the machine gives now, since p.Name comes from the agent, which
+// can call sshd something else that fits, such as "sshd:" from its title.
 func Send(ctx context.Context, r Remote, deviceID string, p Process, sig Signal) error {
 	if p.PID <= 0 {
 		return ErrGone
@@ -262,6 +280,9 @@ func Send(ctx context.Context, r Remote, deviceID string, p Process, sig Signal)
 	if !ok || !sameName(p.Name, comm, args) || age < least {
 		return ErrChanged
 	}
+	if !p.AllowProtected && Protected(comm) {
+		return &ProtectedError{Name: path.Base(comm)}
+	}
 	res, err = r.Exec(ctx, deviceID, processScript, pid, string(sig), comm, strconv.Itoa(int(least/time.Second)))
 	if err != nil {
 		return err
@@ -277,6 +298,17 @@ func Send(ctx context.Context, r Remote, deviceID string, p Process, sig Signal)
 		return ErrNoSudo
 	}
 	return failure("kill -"+string(sig)+" "+pid, res)
+}
+
+// threadTools are the programs whose threads Bield stops, the ones agents
+// report threads of.
+var threadTools = []string{"claude", "codex", "opencode", "pi"}
+
+// stopsThreadsOf reports whether Bield stops threads of tool. The agent says
+// which tool a thread is of, and which process, so without this it could
+// name any process on the machine and have Bield signal it as root.
+func stopsThreadsOf(tool string) bool {
+	return slices.Contains(threadTools, tool) && !Protected(tool)
 }
 
 // A ThreadProcess is the process of a coding tool's thread, as the agent
@@ -332,11 +364,15 @@ exit 94
 // StopThread sends a signal to the process of a thread on a device, once it
 // has checked that the PID is still that process: that it started when the
 // agent said and runs the tool. Then it waits up to wait for it to end. It
-// returns ErrGone or ErrChanged if the PID isn't the thread's anymore, and
-// ErrStillRunning if it hadn't ended in time.
+// returns ErrGone or ErrChanged if the PID isn't the thread's anymore,
+// ErrNotThread if the tool isn't one of threadTools, and ErrStillRunning if
+// it hadn't ended in time.
 func StopThread(ctx context.Context, r Remote, deviceID string, p ThreadProcess, sig Signal, wait time.Duration) error {
 	if p.PID <= 1 || p.Start == "" || p.Tool == "" {
 		return ErrChanged
+	}
+	if !stopsThreadsOf(p.Tool) {
+		return ErrNotThread
 	}
 	if sig != Term && sig != Kill {
 		return fmt.Errorf("control: no signal %q", sig)

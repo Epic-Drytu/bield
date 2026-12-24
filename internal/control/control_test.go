@@ -252,6 +252,48 @@ func TestSend_refuses(t *testing.T) {
 	}
 }
 
+// looks answers every script with what it prints of a process, and counts
+// the signals.
+type looks struct {
+	out     string
+	signals int
+}
+
+func (l *looks) Exec(_ context.Context, _, _ string, args ...string) (ssh.Result, error) {
+	if args[1] != "" {
+		l.signals++
+	}
+	return ssh.Result{Stdout: []byte(l.out)}, nil
+}
+
+func TestSend_protected(t *testing.T) {
+	t.Parallel()
+	const sshd = "600\nsshd\nsshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups\n"
+	for _, tt := range []struct {
+		name, as, out string
+		allow         bool
+		want          string // the name it's refused by, or "" if it's signaled
+	}{
+		{name: "sshd", as: "sshd", out: sshd, want: "sshd"},
+		{name: "sshd by its title", as: "sshd:", out: sshd, want: "sshd"},
+		{name: "sshd by its title, confirmed", as: "sshd:", out: sshd, allow: true},
+		{name: "a path for comm, as on macOS", as: "tailscaled:", out: "600\n/usr/local/bin/tailscaled\ntailscaled: up\n", want: "tailscaled"},
+		{name: "not protected", as: "nginx", out: "600\nnginx\nnginx: master process\n"},
+	} {
+		l := &looks{out: tt.out}
+		err := Send(t.Context(), l, "box", Process{PID: 77, Name: tt.as, AllowProtected: tt.allow}, Term)
+		if tt.want == "" {
+			if err != nil || l.signals != 1 {
+				t.Errorf("%s: Send = %v with %d signals, want one signal", tt.name, err, l.signals)
+			}
+			continue
+		}
+		if p, ok := errors.AsType[*ProtectedError](err); !ok || p.Name != tt.want || l.signals != 0 {
+			t.Errorf("%s: Send = %v with %d signals, want it refused as %s", tt.name, err, l.signals, tt.want)
+		}
+	}
+}
+
 func TestSend_sudo(t *testing.T) {
 	t.Parallel()
 	if os.Getuid() == 0 {
@@ -261,13 +303,14 @@ func TestSend_sudo(t *testing.T) {
 	if err != nil {
 		t.Skip("can't read PID 1")
 	}
+	pid1 := Process{PID: 1, Name: strings.TrimSpace(string(comm)), AllowProtected: true}
 	// PID 1 belongs to another user, so kill fails and the script asks sudo.
 	m := newMachine(t, map[string]string{"id": fakeID, "sudo": fakeSudoAsks})
-	if err := Send(t.Context(), m, "box", Process{PID: 1, Name: strings.TrimSpace(string(comm))}, Term); !errors.Is(err, ErrSudoPassword) {
+	if err := Send(t.Context(), m, "box", pid1, Term); !errors.Is(err, ErrSudoPassword) {
 		t.Errorf("Send to PID 1 = %v, want ErrSudoPassword", err)
 	}
 	m = newMachine(t, map[string]string{"id": fakeID})
-	if err := Send(t.Context(), m, "box", Process{PID: 1, Name: strings.TrimSpace(string(comm))}, Term); !errors.Is(err, ErrNoSudo) {
+	if err := Send(t.Context(), m, "box", pid1, Term); !errors.Is(err, ErrNoSudo) {
 		t.Errorf("Send to PID 1 without sudo = %v, want ErrNoSudo", err)
 	}
 }
@@ -379,7 +422,7 @@ func TestStopThread_refuses(t *testing.T) {
 	if err := gone.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if err := StopThread(t.Context(), m, "box", ThreadProcess{PID: gone.Process.Pid, Start: start, Tool: "true"}, Term, time.Second); !errors.Is(err, ErrGone) {
+	if err := StopThread(t.Context(), m, "box", ThreadProcess{PID: gone.Process.Pid, Start: start, Tool: "claude"}, Term, time.Second); !errors.Is(err, ErrGone) {
 		t.Errorf("StopThread on a process that ended = %v, want ErrGone", err)
 	}
 }
@@ -398,6 +441,23 @@ func TestStopThread_noPID(t *testing.T) {
 		p := ThreadProcess{PID: pid, Start: "1", Tool: "claude"}
 		if err := StopThread(t.Context(), noRemote{t}, "box", p, Kill, time.Second); !errors.Is(err, ErrChanged) {
 			t.Errorf("StopThread on PID %d = %v, want ErrChanged", pid, err)
+		}
+	}
+}
+
+// TestStopThread_otherPrograms checks that an agent can't have Bield signal
+// any process it likes by reporting it as a thread of the program it runs.
+func TestStopThread_otherPrograms(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"crond", "sshd", "tailscaled", "bield", "systemd", "sleep", "Claude", "claude-code"} {
+		p := ThreadProcess{PID: 4242, Start: "1", Tool: tool}
+		if err := StopThread(t.Context(), noRemote{t}, "box", p, Term, time.Second); !errors.Is(err, ErrNotThread) {
+			t.Errorf("StopThread on a thread of %s = %v, want ErrNotThread", tool, err)
+		}
+	}
+	for _, tool := range threadTools {
+		if !stopsThreadsOf(tool) {
+			t.Errorf("stopsThreadsOf(%q) = false, want true", tool)
 		}
 	}
 }
