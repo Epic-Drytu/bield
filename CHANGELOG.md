@@ -4,6 +4,10 @@ What changed in each release of Bield, newest first. The [changelog page](https:
 
 ## Unreleased
 
+### Fixed
+
+- [The guide](https://manasseh-fikadu.github.io/bield/docs/pages/#the-map-in-another-dashboard) for the network map in Home Assistant says how to let its links open. Clicking a machine opened a blocked tab ([#321](https://github.com/manasseh-fikadu/bield/issues/321)).
+
 ## 0.12.2 - 2026-12-24
 
 This release fixes a security problem in **Stop** on the Threads page, which is in 0.11.0 to 0.12.1, so upgrade if you run one of those. It also brings back the file editor's colours and Ctrl/Cmd+S, and adds Prometheus metrics, a separate HTTP port for a reverse proxy, MCP over HTTP and Pushover alerts. The new features are off until you set them up. The agent and the database are unchanged.
