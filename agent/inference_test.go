@@ -38,7 +38,7 @@ func newInferenceMachine(t *testing.T) *inferenceMachine {
 		units: map[string]*strings.Builder{"system": {}, "user": {}}}
 	writeExec(t, filepath.Join(m.bin, "ss"), "#!/bin/sh\necho >> '"+root+"/ss.calls'\ncat '"+root+"/ss.txt'\n")
 	writeExec(t, filepath.Join(m.bin, "ps"), "#!/bin/sh\ncat '"+root+"/ps.txt'\n")
-	writeExec(t, filepath.Join(m.bin, "docker"), "#!/bin/sh\necho tgi-1\n")
+	writeExec(t, filepath.Join(m.bin, "docker"), "#!/bin/sh\ngrep -q docker-proxy '"+root+"/ps.txt' && echo \"tgi-1|0.0.0.0:${3#publish=}->80/tcp\"\n")
 	writeExec(t, filepath.Join(m.bin, "systemctl"), `#!/bin/sh
 scope=system
 case "$1" in --user) scope=user ;; esac
@@ -276,6 +276,101 @@ func TestInference_stoppedUnits(t *testing.T) {
 	// ollama-2.service, which has the port of ollama.service.
 	if !reflect.DeepEqual(got, want) || rep.LeftOut != 1 {
 		t.Errorf("runners = %v, want %v, and 1 left out\n%s", got, want, out)
+	}
+}
+
+// Runners whose process the agent can't see, since it isn't root: ss still says each socket's
+// cgroup, and Docker says which container publishes a port. Docker's own service is never the
+// runner's, since stopping it would stop every container.
+func TestInference_withoutRoot(t *testing.T) {
+	t.Parallel()
+	id := strings.Repeat("0123456789abcdef", 4)
+	me, uid := "", strconv.Itoa(os.Getuid())
+	if u, err := user.Current(); err == nil {
+		me = u.Username
+	}
+	for _, tt := range []struct {
+		name, socket, docker string
+		// want is the unit, its user and the container.
+		want string
+	}{
+		{name: "a system service", socket: "uid:997 ino:7 sk:1 cgroup:/system.slice/ollama.service <->", want: "ollama.service||"},
+		{name: "a user's service", socket: "uid:" + uid + " ino:7 sk:1 cgroup:/user.slice/user-" + uid + ".slice/user@" + uid + ".service/app.slice/ollama.service <->", want: "ollama.service|" + me + "|"},
+		{name: "a published port", socket: "ino:7 sk:e cgroup:/system.slice/docker.service <->", docker: "ollama|127.0.0.1:PORT->11434/tcp", want: "||ollama"},
+		{name: "a published port on every address", socket: "ino:7 sk:e cgroup:/system.slice/docker.service v6only:1 <->", docker: "ollama|0.0.0.0:PORT->11434/tcp, [::]:PORT->11434/tcp", want: "||ollama"},
+		{name: "a port of a published range", socket: "ino:7 sk:e cgroup:/system.slice/docker.service <->", docker: "ollama|0.0.0.0:1-65535->1-65535/tcp", want: "||ollama"},
+		{name: "Docker from a snap", socket: "ino:7 sk:e cgroup:/system.slice/snap.docker.dockerd.service <->", docker: "ollama|127.0.0.1:PORT->11434/tcp", want: "||ollama"},
+		{name: "a container on the host's network", socket: "ino:7 sk:e cgroup:/system.slice/docker-" + id + ".scope <->", want: "||" + id[:12]},
+		{name: "a container that Docker doesn't name", socket: "ino:7 sk:e cgroup:/system.slice/docker.service <->", want: "||"},
+		{name: "an ss that doesn't say the cgroup", socket: "ino:7 sk:e <->", docker: "ollama|127.0.0.1:PORT->11434/tcp", want: "||ollama"},
+		{name: "a container on another address", socket: "ino:7 sk:e <->", docker: "web|192.168.1.5:PORT->80/tcp\nother|10.127.0.1:PORT->80/tcp\ndns|0.0.0.0:PORT->53/udp", want: "||"},
+		{name: "a container on another loopback address", socket: "ino:7 sk:e <->", docker: "other|127.0.0.2:PORT->11434/tcp\nsix|[::1]:PORT->11434/tcp", want: "||"},
+		{name: "the second container has it", socket: "ino:7 sk:e cgroup:/system.slice/docker.service <->", docker: "web|127.0.0.2:PORT->80/tcp\nollama|127.0.0.1:PORT->11434/tcp", want: "||ollama"},
+		{name: "no service", socket: "uid:1001 ino:7 sk:1 cgroup:/user.slice/user-1001.slice/session-3.scope <->", want: "||"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := newInferenceMachine(t)
+			port := (&fakeRunner{name: "ollama", routes: map[string]fakeRoute{
+				"/": {200, "ollama/root.txt"}, "/api/tags": {200, "ollama/api-tags.json"},
+				"/api/ps": {200, "ollama/api-ps.json"}, "/v1/models": {200, "ollama/v1-models.json"},
+			}}).serve(t)
+			m.usual = []string{strconv.Itoa(port)}
+			fmt.Fprintf(&m.ss, "LISTEN 0      4096   127.0.0.1:%d      0.0.0.0:* %s\n", port, tt.socket)
+			writeFile(t, filepath.Join(m.root, "docker.txt"), strings.ReplaceAll(tt.docker, "PORT", strconv.Itoa(port))+"\n")
+			writeExec(t, filepath.Join(m.bin, "docker"), "#!/bin/sh\ncat '"+m.root+"/docker.txt'\n")
+			rep, out := m.print(t)
+			if len(rep.Runners) != 1 || rep.Runners[0].Kind != "ollama" || rep.Runners[0].PID != 0 {
+				t.Fatalf("want Ollama with no process:\n%s", out)
+			}
+			if r := rep.Runners[0]; r.Unit+"|"+r.UnitUser+"|"+r.Container != tt.want {
+				t.Errorf("unit, user and container = %q, want %q", r.Unit+"|"+r.UnitUser+"|"+r.Container, tt.want)
+			}
+		})
+	}
+}
+
+// Two programs can have the same port on different loopback addresses. The runner is the one that
+// answers on 127.0.0.1, whichever ss lists first, and whether the agent sees its process or not.
+func TestInference_sharedPort(t *testing.T) {
+	t.Parallel()
+	const (
+		others = `LISTEN 0 4096 127.0.0.2:PORT 0.0.0.0:* users:(("other",pid=501,fd=3)) cgroup:/system.slice/other.service <->
+LISTEN 0 4096 [::1]:PORT [::]:* users:(("six",pid=502,fd=3)) cgroup:/system.slice/six.service v6only:1 <->
+`
+		hidden  = "LISTEN 0 4096 127.0.0.1:PORT 0.0.0.0:* uid:997 cgroup:/system.slice/ollama.service <->\n"
+		visible = `LISTEN 0 4096 127.0.0.1:PORT 0.0.0.0:* users:(("ollama",pid=503,fd=3)) cgroup:/system.slice/ollama.service <->` + "\n"
+		every   = "LISTEN 0 4096 0.0.0.0:PORT 0.0.0.0:* uid:997 cgroup:/system.slice/ollama.service <->\n"
+	)
+	for name, tt := range map[string]struct {
+		ss, want string
+	}{
+		"hidden, listed last":     {others + hidden, "0  ollama.service"},
+		"hidden, listed first":    {hidden + others, "0  ollama.service"},
+		"visible, listed last":    {others + visible, "503 ollama ollama.service"},
+		"on every address":        {others + every, "0  ollama.service"},
+		"closer than every other": {strings.ReplaceAll(every, "ollama", "wide") + hidden, "0  ollama.service"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newInferenceMachine(t)
+			port := (&fakeRunner{name: "ollama", routes: map[string]fakeRoute{
+				"/": {200, "ollama/root.txt"}, "/api/tags": {200, "ollama/api-tags.json"},
+				"/api/ps": {200, "ollama/api-ps.json"}, "/v1/models": {200, "ollama/v1-models.json"},
+			}}).serve(t)
+			m.usual = []string{strconv.Itoa(port)}
+			m.ss.WriteString(strings.ReplaceAll(tt.ss, "PORT", strconv.Itoa(port)))
+			for pid, unit := range map[string]string{"501": "other", "502": "six", "503": "ollama"} {
+				writeFile(t, filepath.Join(m.proc, pid, "cgroup"), "0::/system.slice/"+unit+".service\n")
+			}
+			rep, out := m.print(t)
+			if len(rep.Runners) != 1 {
+				t.Fatalf("want one runner:\n%s", out)
+			}
+			if r := rep.Runners[0]; fmt.Sprintf("%d %s %s", r.PID, r.Process, r.Unit) != tt.want {
+				t.Errorf("process and unit = %d %q %q, want %q", r.PID, r.Process, r.Unit, tt.want)
+			}
+		})
 	}
 }
 
