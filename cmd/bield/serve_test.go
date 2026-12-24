@@ -335,6 +335,24 @@ func TestServe_errors(t *testing.T) {
 		wantErr string // substring
 	}{
 		{
+			name: "HTTP address in use",
+			cfg: func(t *testing.T) config.Config {
+				t.Helper()
+				var lc net.ListenConfig
+				ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = ln.Close() })
+				cfg := testConfig(t, config.Embedded)
+				cfg.OIDC = config.OIDC{Mode: "oidc", PublicURL: "https://dashboard.test", Issuer: "https://127.0.0.1:1", TokenEncryptionKey: make([]byte, 32)}
+				cfg.HTTPListen = ln.Addr().String()
+				return cfg
+			},
+			open:    openFake(fakeTailnet(tailnet.StateRunning)),
+			wantErr: "listen for HTTP on",
+		},
+		{
 			name: "bad setup address",
 			cfg: func(t *testing.T) config.Config {
 				t.Helper()
@@ -598,7 +616,7 @@ func TestServe_demo(t *testing.T) {
 func TestMCPRoutes(t *testing.T) {
 	t.Parallel()
 	const base = "https://dashboard.test"
-	cfg := config.Config{OIDC: config.OIDC{PublicURL: base, Issuer: "https://issuer.test", TokenEncryptionKey: make([]byte, 32)}, MCPEnabled: true}
+	cfg := config.Config{OIDC: config.OIDC{Mode: "both", PublicURL: base, Issuer: "https://issuer.test", TokenEncryptionKey: make([]byte, 32)}, MCPEnabled: true}
 	// Discovery metadata and the challenge must work before the provider is ready.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -626,6 +644,7 @@ func TestMCPRoutes(t *testing.T) {
 		{base + "/", 204},
 	} {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.url, nil)
+		r.RemoteAddr = "100.64.0.2:1234"
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		if w.Code != tc.status {
@@ -657,4 +676,45 @@ func TestMCPRoutes(t *testing.T) {
 		}
 	})
 
+}
+
+func TestServe_HTTPListener(t *testing.T) {
+	t.Parallel()
+	tn := fakeTailnet(tailnet.StateRunning)
+	cfg := testConfig(t, config.Embedded)
+	cfg.OIDC = config.OIDC{Mode: "oidc", PublicURL: "https://dashboard.test", Issuer: "https://127.0.0.1:1", TokenEncryptionKey: make([]byte, 32)}
+	cfg.MCPEnabled = true
+	cfg.HTTPListen = "127.0.0.1:0"
+	log := startServe(t, cfg, tn)
+	line := log.waitFor(t, "serving HTTP behind a proxy")
+	addr := regexp.MustCompile(`127\.0\.0\.1:[0-9]+`).FindString(line)
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, tc := range []struct {
+		host, path string
+		want       int
+	}{
+		{"dashboard.test", "/api/health", 200},
+		{"dashboard.test:443", "/api/me", 401},
+		{"bield.example.ts.net", "/api/health", 421},
+		{"dashboard.test:8080", "/api/health", 421},
+		{"dashboard.test", "/mcp", 401},
+		{"dashboard.test", "/.well-known/oauth-protected-resource/mcp", 200},
+	} {
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+tc.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Host = tc.host
+		res, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != tc.want {
+			t.Errorf("%s%s: got %d, want %d", tc.host, tc.path, res.StatusCode, tc.want)
+		}
+	}
+	if code, _ := get(t, tn.Client(laptopIP), tailnettest.URL+"/api/health"); code != 200 {
+		t.Errorf("tailnet health: %d", code)
+	}
 }
